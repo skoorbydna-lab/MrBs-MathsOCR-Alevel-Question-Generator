@@ -2439,8 +2439,9 @@ const st = {screen:'home', course: ld('aq_course') || 'Y12 Maths', strand: ld('a
   quiz: null, qi: 0, ph: 'c', t0: 0, ans: [], quitArm: 0};
 if (!CH[st.course]) st.course = 'Y12 Maths';
 let lastHtml = '';
-const qSecs = (q) => st.secs ? st.secs : q.par;
-function points(a){ if (!a || !a.ok) return 0; return 500 + Math.round(500 * Math.max(0, 1 - a.ms / (a.par*1000))); }
+const UNL = () => st.secs === -1; // unlimited time: no timer, 1000 points per correct answer
+const qSecs = (q) => UNL() ? Infinity : st.secs ? st.secs : q.par;
+function points(a){ if (!a || !a.ok) return 0; if (a.unl) return 1000; return 500 + Math.round(500 * Math.max(0, 1 - a.ms / (a.par*1000))); }
 function total(){ return st.ans.reduce((s, a) => s + points(a), 0); }
 function correct(){ return st.ans.filter(a => a && a.ok).length; }
 function label(){ return cName(st.course) + ' · ' + (st.chap === 'all' ? (st.strand === 'all' ? 'All topics' : SN[st.strand]) : st.chap); }
@@ -2471,16 +2472,16 @@ function renderHome(){
     ${courseTabs('course', st.course)}
     <div class="settings" style="margin-top:16px">
       <label>Strand${sel('strand', [['all','All strands'], ...strands.map(s => [s, SN[s]])], st.strand)}</label>
-      <label>Time each${sel('secs', [[0,'Auto – by difficulty'],[30,'30 s'],[45,'45 s'],[60,'60 s'],[90,'90 s'],[120,'120 s']], st.secs)}</label>
+      <label>Time each${sel('secs', [[0,'Auto – by difficulty'],[-1,'Unlimited – no timer'],[30,'30 s'],[45,'45 s'],[60,'60 s'],[90,'90 s'],[120,'120 s']], st.secs)}</label>
       <label class="wide">Chapter${selG('chap', chHead, chs, st.chap)}</label>
     </div>
     <button class="big primary" data-act="start">Start quiz</button>
-    <p class="note">Questions 1–5 are Standard and 6–10 are Challenge. A right answer scores 500, plus up to 500 more for speed — Challenge questions get longer. Have a pen, paper and calculator ready.</p>
+    <p class="note">Questions 1–5 are Standard and 6–10 are Challenge. ${UNL() ? 'With no timer, every right answer scores 1000 points — take as long as you need.' : 'A right answer scores 500, plus up to 500 more for speed — Challenge questions get longer.'} Have a pen, paper and calculator ready.</p>
   </div>`;
 }
 function renderQuiz(){
   const q = st.quiz[st.qi], head = `<div class="top"><span class="chip">${esc(label())}</span><button class="leave" data-act="quit">${Date.now() - (st.quitArm || 0) < 4000 ? 'Tap again to quit' : 'Quit'}</button></div>`;
-  if (st.ph === 'c') return head + `<div class="card center"><h2>Get ready!</h2><p class="mut">${st.quiz.length} questions · ${st.secs ? st.secs + 's each' : 'timer set by difficulty'}</p><div class="count" id="tnum">3</div><p class="mut">Work it out, then tap your answer.</p></div>`;
+  if (st.ph === 'c') return head + `<div class="card center"><h2>Get ready!</h2><p class="mut">${st.quiz.length} questions · ${UNL() ? 'no time limit' : st.secs ? st.secs + 's each' : 'timer set by difficulty'}</p><div class="count" id="tnum">3</div><p class="mut">Work it out, then tap your answer.</p></div>`;
   const a = st.ans[st.qi], reveal = st.ph === 'r';
   const long = q.opts.some(o => MC.plain(o).length > 26);
   const btns = q.opts.map((o, i) => {
@@ -2496,7 +2497,7 @@ function renderQuiz(){
       <button class="big primary" style="margin-top:14px" data-act="next">${st.qi + 1 < st.quiz.length ? 'Next question' : 'See my score'} ▶</button>`;
   }
   return head + `<div class="top" style="margin-bottom:4px"><span class="chip">Q${st.qi+1} of ${st.quiz.length} · ${q.L ? 'Challenge' : 'Standard'}</span><span class="chip tchip">${esc(q.topic)}</span><span class="tnum" id="tnum"></span></div>
-    <div class="timer"><i id="tbar"></i></div>
+    ${UNL() ? '' : '<div class="timer"><i id="tbar"></i></div>'}
     <div class="qtext">${F(q.q)}</div>
     <div class="opts ${long ? 'long' : ''} ${reveal ? 'reveal' : a ? 'locked' : ''}" id="opts">${btns}</div>${below}`;
 }
@@ -2519,7 +2520,7 @@ function tickVisuals(){
   if (st.screen !== 'quiz') return;
   const el = Date.now() - st.t0, tot = st.ph === 'q' ? qSecs(st.quiz[st.qi])*1000 : COUNT, left = Math.max(0, tot - el);
   const bar = document.getElementById('tbar'); if (bar) bar.style.width = (st.ph === 'q' ? left/tot*100 : 0) + '%';
-  const tn = document.getElementById('tnum'); if (tn) tn.textContent = st.ph === 'r' ? '' : Math.max(st.ph === 'c' ? 1 : 0, Math.ceil(left/1000));
+  const tn = document.getElementById('tnum'); if (tn) tn.textContent = st.ph === 'r' || (st.ph === 'q' && UNL()) ? '' : Math.max(st.ph === 'c' ? 1 : 0, Math.ceil(left/1000));
   if (bar) bar.classList.toggle('low', st.ph === 'q' && left < 5000);
 }
 
@@ -2530,7 +2531,7 @@ function tick(){
   if (st.quitArm && Date.now() - st.quitArm > 4000){ st.quitArm = 0; update(); }
   if (st.ph === 'c' && el >= COUNT){ st.ph = 'q'; st.t0 = Date.now(); update(); }
   else if (st.ph === 'q' && el >= qSecs(st.quiz[st.qi])*1000 + 300){ if (!st.ans[st.qi]) st.ans[st.qi] = {i: null, ok: false, ms: 0, par: st.quiz[st.qi].par}; st.ph = 'r'; st.t0 = Date.now(); update(); }
-  else if (st.ph === 'r' && el >= REVEAL + (st.ans[st.qi] && st.ans[st.qi].ok ? 0 : 6000)) next();
+  else if (st.ph === 'r' && !UNL() && el >= REVEAL + (st.ans[st.qi] && st.ans[st.qi].ok ? 0 : 6000)) next();
   tickVisuals();
 }
 setInterval(tick, 120);
@@ -2552,7 +2553,7 @@ const actions = {
   ans(el){
     if (st.ph !== 'q' || st.ans[st.qi]) return;
     const ms = Date.now() - st.t0, q = st.quiz[st.qi]; if (ms > qSecs(q)*1000) return;
-    const i = +el.dataset.i; st.ans[st.qi] = {i, ok: i === q.right, ms, par: q.par};
+    const i = +el.dataset.i; st.ans[st.qi] = {i, ok: i === q.right, ms, par: q.par, unl: UNL()};
     st.ph = 'r'; st.t0 = Date.now(); update();
   },
   next(){ if (st.ph === 'r') next(); },
@@ -2565,7 +2566,7 @@ $app.addEventListener('change', e => {
   const id = e.target.id;
   if (id === 'strand'){ st.strand = e.target.value; st.chap = 'all'; sv_('aq_strand', st.strand); update(); }
   if (id === 'chap'){ st.chap = e.target.value; update(); }
-  if (id === 'secs'){ st.secs = +e.target.value; sv_('aq_secs', st.secs); }
+  if (id === 'secs'){ st.secs = +e.target.value; sv_('aq_secs', st.secs); update(); }
 });
 
 // ---------- Start ----------
