@@ -77,6 +77,7 @@ Max marks <input id="maxm" type="number" min="1" value="20" style="width:60px"><
 <script src="data.js"></script>
 <script src="similar.js"></script>
 <script src="search.js"></script>
+<script src="daily5.js"></script>
 <script>
 const fp=k=>k.replace(/\//g,'_');
 const SIMM=(typeof SIM!=='undefined'&&!Array.isArray(SIM))?SIM:{};
@@ -102,7 +103,7 @@ const dn=['','Easy','Medium','Hard'],gd=q=>q.d;
 function save(){try{localStorage.setItem('qb2',JSON.stringify({b:basket,d:dOv,l:lv}))}catch(e){}}
 const cur=()=>D.filter(q=>q.lvl==lv);
 function build(){
- tabs.innerHTML=LV.map(l=>`<button class="${l==lv?'on':''}" data-l="${l}">${l} (${D.filter(q=>q.lvl==l).length})</button>`).join('')+'<a class="qtab" href="quiz.html">Quiz ▶</a>';
+ tabs.innerHTML=LV.map(l=>`<button class="${l==lv&&!window.D5ON?'on':''}" data-l="${l}">${l} (${D.filter(q=>q.lvl==l).length})</button>`).join('')+(window.D5?`<button class="${window.D5ON?'on':''}" data-d5>Daily 5</button>`:'')+'<a class="qtab" href="quiz.html">Quiz ▶</a>';
  const Q=cur(),tl=[...new Set(Q.flatMap(q=>q.t))].sort((a,b)=>ord(a)-ord(b));let lg='';const mg=new Set(tl.map(g)).size>1;
  topics.innerHTML=tl.map(t=>{let h='';if(mg&&g(t)!==lg){lg=g(t);h='<div style="font:12px sans-serif;color:var(--mut);margin:8px 0 2px">'+BH[g(t)]+'</div>'}
   return h+`<button class="chip c${cat(t)}${fT.has(t)?' on':''}" data-t="${t}">${prov(t)?'':pt(t)[1]+'. '}${cname(t)} (${Q.filter(q=>q.t.includes(t)).length})</button>`}).join('')||'<i style="font:13px sans-serif">No chapters yet</i>';
@@ -110,7 +111,8 @@ function build(){
  const ps=[...new Set(Q.map(q=>lab(q).replace(/ Q\d+$/,'')))];
  pp.innerHTML='<option value="">All papers (filter by topic)</option>'+ps.map(p=>`<option>${p}</option>`).join('')}
 document.addEventListener('click',e=>{
- const l=e.target.closest('[data-l]');if(l){sq.value='';lv=l.dataset.l;fT.clear();fD.clear();save();build();render();return}
+ if(e.target.closest('[data-d5]')&&window.D5){D5.open();return}
+ const l=e.target.closest('[data-l]');if(l){if(window.D5ON)D5.close();sq.value='';lv=l.dataset.l;fT.clear();fD.clear();save();build();render();return}
  const c=e.target.closest('.chip');if(!c)return;
  if(c.dataset.c){const k=c.dataset.c;fC.has(k)?fC.delete(k):fC.add(k)}else if(c.dataset.y){const k=+c.dataset.y;fY.has(k)?fY.delete(k):fY.add(k)}else if(c.dataset.t){const k=c.dataset.t;fT.has(k)?fT.delete(k):fT.add(k)}else{const k=+c.dataset.d;fD.has(k)?fD.delete(k):fD.add(k)}
  c.classList.toggle('on');render()});
@@ -232,5 +234,11 @@ function unlocked(){try{return localStorage.getItem('qb_ok')===AUTH.hash||sessio
 function go(){document.body.classList.remove('locked');build();render()}
 function tryLogin(){const p=pw.value;gmsg.textContent='Checking...';setTimeout(()=>{if(hashPw(p,AUTH.salt,AUTH.rounds)===AUTH.hash){try{(rem.checked?localStorage:sessionStorage).setItem('qb_ok',AUTH.hash)}catch(e){}pw.value='';gmsg.textContent='';go()}else{gmsg.textContent='Incorrect password.';pw.value=''}},30)}
 go();
+// Daily 5: links from each Daily 5 question back to the past exam questions on the same chapter
+window.EXQ={chb:CHB,
+ count:(l,t)=>D.filter(q=>q.lvl==l&&q.t.includes(t)).length,
+ show:(l,t)=>{sq.value='';lv=l;fT.clear();fD.clear();fT.add(t);pp.value='';save();build();render();window.scrollTo(0,0)}};
+if(location.hash==='#daily'&&window.D5)D5.open();
+window.addEventListener('hashchange',()=>{if(location.hash==='#daily'&&window.D5&&!window.D5ON)D5.open()});
 
 </script></body></html>
