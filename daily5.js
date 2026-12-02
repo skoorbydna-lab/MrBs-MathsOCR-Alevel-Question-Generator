@@ -39,6 +39,13 @@ let SK=null,LOADP=null;
 function load(){if(SK)return Promise.resolve(SK);if(window.SKG){SK=window.SKG;return Promise.resolve(SK)}
  return LOADP=LOADP||new Promise((ok,no)=>{const s=document.createElement('script');s.src=GEN;s.onload=()=>{SK=window.SKG;SK?ok(SK):no(new Error(GEN))};s.onerror=()=>{LOADP=null;no(new Error(GEN))};document.head.appendChild(s)})}
 
+/* Chapters held back until they have been taught: course -> chapter number -> first day it can appear
+   (months count from 0, so [2027,0,4] is Monday 4 January 2027). Year 13 Statistics and Mechanics are
+   taught side by side from January to April, so each chapter joins the Daily 5 once its teaching should be done. */
+const UNLOCK={'Y13 Maths':{
+ 13:[2027,0,4],14:[2027,0,4],15:[2027,0,4],                  // Pure: differential equations, numerical methods (being finished now)
+ 16:[2027,1,8],17:[2027,2,15],18:[2027,3,26],                 // Statistics: conditional probability, normal distribution, further hypothesis testing
+ 19:[2027,1,1],20:[2027,2,1],21:[2027,2,29],22:[2027,3,26]}}; // Mechanics: vectors, projectiles, forces in context, moments
 const PC={};
 /* every skill for a course and strand, e.g. all Pure subsections of Year 12 Maths */
 function pool(L,s){const k=L+'|'+s;if(PC[k])return PC[k];const o=[];
@@ -56,9 +63,15 @@ function now(){const t=new Date();return dayN(t.getFullYear(),t.getMonth(),t.get
 function fmtDay(n){return new Date(Date.UTC(START[0],START[1],START[2])+n*864e5).toLocaleDateString('en-GB',{weekday:'long',day:'numeric',month:'long',timeZone:'UTC'})}
 
 /* every skill comes up once in each cycle, so the whole list is covered before starting again */
-function order(L,s,c,n){return rng(`order|${L}|${s}|${c}`).sh([...Array(n).keys()])}
-function cycleAt(L,s,pos){const n=pool(L,s).length,c=Math.floor(pos/n),p=pos%n,o=order(L,s,c,n);
- if(c>0){const pv=order(L,s,c-1,n);if(o[0]==pv[n-1])[o[0],o[1]]=[o[1],o[0]]}return{o,p,n}}
+const unl=x=>{const u=(UNLOCK[x.c]||{})[x.ch.n];return u?dayN(...u):-Infinity};
+/* the skills available on a given day; the list only changes on unlock days, so each stretch between them is a "segment" */
+function segOf(L,day){let st=-Infinity;LV[L].pools.forEach(c=>Object.values(UNLOCK[c]||{}).forEach(u=>{const d=dayN(...u);if(d<=day&&d>st)st=d}));return st}
+const PA={};
+function poolAt(L,s,day){const sg=segOf(L,day),k=L+'|'+s+'|'+sg;return PA[k]=PA[k]||pool(L,s).filter(x=>unl(x)<=sg)}
+function order(L,s,sg,c,n){return rng(`order|${L}|${s}|${sg==-Infinity?'':sg+'|'}${c}`).sh([...Array(n).keys()])}
+function cycleAt(L,s,day,pos){const sg=segOf(L,day),n=poolAt(L,s,day).length;if(sg!=-Infinity)pos-=sg*SL.filter(z=>z[0]==s).length;
+ const c=Math.floor(pos/n),p=((pos%n)+n)%n,o=order(L,s,sg,c,n);
+ if(c!==0){const pv=order(L,s,sg,c-1,n);if(o[0]==pv[n-1])[o[0],o[1]]=[o[1],o[0]]}return{o,p,n}}
 
 /* one multiple-choice question from a skill; returns null if that skill can't be asked as multiple choice */
 function mcq(x,lev,seed){return seeded(seed,R=>{
@@ -68,7 +81,7 @@ function mcq(x,lev,seed){return seeded(seed,R=>{
   return{q:m.q,opts:ord.map(j=>m.o[j]),right:ord.indexOf(0),full:raw[1],key:x.k,topic:x.topic,sub:x.sub,s:x.s,c:x.c,n:x.ch.n,lev}}
  return null})}
 function make(L,day,j){const[s,lev]=SL[j],ns=SL.filter(z=>z[0]==s).length,nth=SL.slice(0,j).filter(z=>z[0]==s).length;
- const P=pool(L,s);if(!P.length)return null;const{o,p,n}=cycleAt(L,s,day*ns+nth);
+ const P=poolAt(L,s,day);if(!P.length)return null;const{o,p,n}=cycleAt(L,s,day,day*ns+nth);
  for(let t=0;t<n;t++){const x=P[o[(p+t)%n]],q=mcq(x,lev,`${dkey(day)}|${L}|${j}|${t}`);if(q)return Object.assign(q,{slot:s})}
  return null}
 const TC={};
@@ -253,7 +266,7 @@ function render(){if(!root)mount();
   const when=new Date(res.t);
   h+=`<div class="d5-res"><div class="big">${sc}<small>/5</small></div><div class="pips">${res.r.map((r,j)=>`<i style="background:var(--${SC[SL[j][0]]})" title="${SN[SL[j][0]][0]}: ${r?'correct':'incorrect'}">${r?'✓':'✗'}</i>`).join('')}</div><div class="msg">${msg}${past?`<br><small style="color:var(--mut)">Answered ${when.toLocaleDateString('en-GB',{day:'numeric',month:'long'})}${res.o===0?' (catch-up)':''}</small>`:''}</div></div>`
   +Q.map((o,j)=>o?card(L,o,j,res,CURP[j]):'').join('')+`<div class="d5-sub"><span>${past?'Use the days above to catch up on any you missed.':'A new Daily 5 appears tomorrow. '+(LK.filter(x=>!(store.d[k]||{})[x]).length?'You can still try the other courses today.':'You have done every course today.')}</span></div>`}
- h+=`<p class="d5-foot">Everyone who chooses the same course on the same day gets the same five questions. Every skill in the course comes up in turn, so the whole course is covered again and again before the exams (Paper 1 on 26 May, Paper 2 on 9 June and Paper 3 on 16 June 2027). Year 13 courses include Year 12 content for revision. You can go back up to 12 months to see your answers or catch up on days you missed; catch-up days don't count towards your streak. Your attempts are saved on this device only.</p>`;
+ h+=`<p class="d5-foot">Everyone who chooses the same course on the same day gets the same five questions. Every skill in the course comes up in turn, so the whole course is covered again and again before the exams (Paper 1 on 26 May, Paper 2 on 9 June and Paper 3 on 16 June 2027). Year 13 courses include Year 12 content for revision. Year 13 chapters that haven't been taught yet are added once they have: differential equations and the numerical methods chapters from January, and Statistics and Mechanics chapter by chapter from February to the end of April. You can go back up to 12 months to see your answers or catch up on days you missed; catch-up days don't count towards your streak. Your attempts are saved on this device only.</p>`;
  root.innerHTML=h}
 function go(n){const t=now();n=Math.max(t-BACK,Math.min(t,n));VIEW=n==t?null:n;render();const nv=root.querySelector('.d5-nav');if(nv&&nv.scrollIntoView&&window.scrollY>nv.offsetTop)nv.scrollIntoView({block:'start'})}
 function onClick(e){const b=e.target.closest('button');if(!b)return;const d=b.dataset;
@@ -281,5 +294,5 @@ function closeV(){window.D5ON=false;if(!root)return;root.hidden=true;const w=doc
  if(location.hash==='#daily')try{history.replaceState(null,'',location.pathname+location.search)}catch(e){}if(typeof window.build=='function')try{window.build()}catch(e){}}
 /* refresh at midnight if the page is left open */
 let lastDay=now();setInterval(()=>{if(now()!==lastDay){lastDay=now();if(window.D5ON&&VIEW==null)render()}},60000);
-window.D5={open:openV,close:closeV,render,_t:{LV,SL,pool,make,todays,practice,dkey,dayN,load,FIRST,LAST}};
+window.D5={open:openV,close:closeV,render,_t:{LV,SL,pool,poolAt,make,todays,practice,dkey,dayN,load,FIRST,LAST}};
 })();
